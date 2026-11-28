@@ -245,7 +245,7 @@ static void balance_irqs(void)
 
 	list_for_each_entry_rcu(bi, &bal_irq_list, node) {
 		/* Consider this IRQ for balancing if it's movable */
-		if (!__irq_can_set_affinity(bi->desc))
+		if (!irq_can_set_affinity_usr(irq_desc_get_irq(bi->desc)))
 			continue;
 
 		if (!update_irq_data(bi, &cpu))
@@ -368,16 +368,14 @@ static void sbalance_wait(long poll_jiffies)
 	 * Open code freezable_schedule_timeout_interruptible() in order to
 	 * make the timer deferrable, so that it doesn't kick CPUs out of idle.
 	 */
-	freezer_do_not_count();
-	__set_current_state(TASK_IDLE);
+	__set_current_state(TASK_IDLE | TASK_FREEZABLE);
 	timer.task = current;
 	timer_setup_on_stack(&timer.timer, process_timeout, TIMER_DEFERRABLE);
 	timer.timer.expires = jiffies + poll_jiffies;
 	add_timer(&timer.timer);
 	schedule();
-	del_singleshot_timer_sync(&timer.timer);
+	timer_delete_sync(&timer.timer);
 	destroy_timer_on_stack(&timer.timer);
-	freezer_count();
 }
 
 static int __noreturn sbalance_thread(void *data)
