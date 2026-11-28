@@ -119,7 +119,7 @@ static bool update_irq_data(struct bal_irq *bi, int *cpu)
 	 * actual affinity of the IRQ. Therefore, we check the last CPU that the
 	 * IRQ fired upon in order to determine its actual affinity.
 	 */
-	*cpu = READ_ONCE(desc->last_cpu);
+	*cpu = cpumask_first(irq_data_get_effective_affinity_mask(&desc->irq_data));
 	if (*cpu >= nr_cpu_ids)
 		return false;
 
