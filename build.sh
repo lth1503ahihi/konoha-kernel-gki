@@ -70,8 +70,11 @@ if [ -n "$KERNEL_NAME" ]; then
 fi
 
 if [ "$SPOOF_UNAME" == "on" ]; then
-    # Spoof to standard Android stock naming (remove custom localversion)
-    sed -i 's/CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION=\"\"/g' arch/arm64/configs/konoha_defconfig
+    # Show a clean builder in /proc/version (no runner@host marker)
+    export KBUILD_BUILD_USER="kbuild-release-linux"
+    export KBUILD_BUILD_HOST="localhost"
+    # Fall back to stock naming only when no custom name was requested
+    [ -z "$KERNEL_NAME" ] && sed -i 's/CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION=\"\"/g' arch/arm64/configs/konoha_defconfig
 fi
 
 # ==========================================
