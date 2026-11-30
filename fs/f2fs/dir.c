@@ -255,6 +255,16 @@ static inline int f2fs_match_name(const struct inode *dir,
 	if (fname->cf_name.name) {
 		struct qstr cf = FSTR_TO_QSTR(&fname->cf_name);
 
+		/*
+		 * Casefolded hashing drops default-ignorable code points, so a
+		 * name like "data\u200b" would resolve to "data" here while
+		 * FUSE access checks still see the raw name.  Require the raw
+		 * name length to match so those aliases are not resolved.
+		 */
+		if (!IS_ENCRYPTED(dir) && fname->usr_fname &&
+		    fname->usr_fname->len != de_name_len)
+			return 0;
+
 		return f2fs_match_ci_name(dir, &cf, de_name, de_name_len);
 	}
 #endif

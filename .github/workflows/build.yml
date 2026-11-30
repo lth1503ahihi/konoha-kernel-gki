@@ -25,7 +25,6 @@ jobs:
           - { id: 100, name: powersave }
           - { id: 250, name: balance }
           - { id: 500, name: performance }
-          - { id: 1000, name: ultra-performance }
         variant: [stock, susfs]
         root: [none, resukisu]
         hardened: [off, on]
@@ -161,7 +160,6 @@ jobs:
                   if root == 'resukisu' and 'resukisu' not in fl: continue
                   if root == 'none' and 'resukisu' in fl: continue
                   
-                  if hz == 'ultra-performance' and '-ultra-performance-' not in fl: continue
                   if hz == 'performance' and ('-performance-' not in fl or '-ultra-performance-' in fl): continue
                   if hz == 'powersave' and '-powersave-' not in fl: continue
                   if hz == 'balance' and '-balance-' not in fl: continue
@@ -180,9 +178,9 @@ jobs:
               return '❌ Failed'
               
           def gen_table(title, rows, is_bypass, is_droidspaces):
-              out = [f'### {title}', '| Variant | Powersave | Balance | Performance | Ultra-Performance |', '|---|---|---|---|---|']
+              out = [f'### {title}', '| Variant | Powersave | Balance | Performance |', '|---|---|---|---|']
               for r_title, v, r, h in rows:
-                  cols = [get_link(v, r, hz, h, is_bypass, is_droidspaces) for hz in ['powersave', 'balance', 'performance', 'ultra-performance']]
+                  cols = [get_link(v, r, hz, h, is_bypass, is_droidspaces) for hz in ['powersave', 'balance', 'performance']]
                   out.append(f'| **{r_title}** | ' + ' | '.join(cols) + ' |')
               return '\n'.join(out) + '\n\n' if len(out) > 3 else ''
               

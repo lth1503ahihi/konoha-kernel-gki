@@ -24,8 +24,7 @@ on:
           - powersave
           - balance
           - performance
-          - ultra-performance
-        default: ultra-performance
+        default: balance
       variant:
         description: 'Build Variant'
         required: true
@@ -150,7 +149,6 @@ jobs:
           if [ "$INPUT_HZ" == "powersave" ]; then HZ_ID=100
           elif [ "$INPUT_HZ" == "balance" ]; then HZ_ID=250
           elif [ "$INPUT_HZ" == "performance" ]; then HZ_ID=500
-          elif [ "$INPUT_HZ" == "ultra-performance" ]; then HZ_ID=1000
           fi
           echo "HZ_ID=$HZ_ID" >> $GITHUB_ENV
 
