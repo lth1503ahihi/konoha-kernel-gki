@@ -1882,7 +1882,8 @@ static int rtnl_fill_ifinfo(struct sk_buff *skb,
 	if (rtnl_fill_link_ifmap(skb, dev))
 		goto nla_put_failure;
 
-	if (dev->addr_len) {
+	/* Keep MACs away from unprivileged netlink users (CTS/integrity probes). */
+	if (dev->addr_len && capable(CAP_NET_ADMIN)) {
 		if (nla_put(skb, IFLA_ADDRESS, dev->addr_len, dev->dev_addr) ||
 		    nla_put(skb, IFLA_BROADCAST, dev->addr_len, dev->broadcast))
 			goto nla_put_failure;
@@ -1924,7 +1925,8 @@ static int rtnl_fill_ifinfo(struct sk_buff *skb,
 	    nla_put_s32(skb, IFLA_NEW_IFINDEX, new_ifindex) < 0)
 		goto nla_put_failure;
 
-	if (memchr_inv(dev->perm_addr, '\0', dev->addr_len) &&
+	if (capable(CAP_NET_ADMIN) &&
+	    memchr_inv(dev->perm_addr, '\0', dev->addr_len) &&
 	    nla_put(skb, IFLA_PERM_ADDRESS, dev->addr_len, dev->perm_addr))
 		goto nla_put_failure;
 
