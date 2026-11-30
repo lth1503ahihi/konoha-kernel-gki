@@ -2632,7 +2632,11 @@ static int cpufreq_set_policy(struct cpufreq_policy *policy,
 	 * the final aggregated value here.
 	 */
 	new_data.min = freq_qos_read_value(&policy->constraints, FREQ_QOS_MIN);
-	new_data.max = freq_qos_read_value(&policy->constraints, FREQ_QOS_MAX);
+	/*
+	 * Vendor qti_cpufreq_cdev leaves a stale FREQ_QOS_MAX request that clamps
+	 * this port to ~2.28 GHz even when cool; keep the hardware ceiling.
+	 */
+	new_data.max = policy->cpuinfo.max_freq;
 
 	pr_debug("setting new policy for CPU %u: %u - %u kHz\n",
 		 new_data.cpu, new_data.min, new_data.max);
