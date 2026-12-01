@@ -28,8 +28,10 @@
 #include <linux/slab.h>
 #include <linux/suspend.h>
 #include <linux/syscore_ops.h>
+#include <linux/thermal.h>
 #include <linux/tick.h>
 #include <linux/units.h>
+#include <linux/workqueue.h>
 #include <trace/events/power.h>
 #include <trace/hooks/cpufreq.h>
 
@@ -2601,6 +2603,35 @@ int cpufreq_get_policy(struct cpufreq_policy *policy, unsigned int cpu)
 }
 EXPORT_SYMBOL(cpufreq_get_policy);
 
+static atomic_t cpufreq_cpu_temp_mc = ATOMIC_INIT(0);
+static struct thermal_zone_device *cpufreq_temp_zones[4];
+static struct delayed_work cpufreq_temp_work;
+
+static void cpufreq_temp_workfn(struct work_struct *work)
+{
+	static const char * const names[] = {
+		"cpu-0-1-0", "cpu-1-3-0", "cpu-1-4-0", "cpu-1-4-1",
+	};
+	int i, temp, max = 0;
+
+	for (i = 0; i < ARRAY_SIZE(names); i++) {
+		struct thermal_zone_device *tz = cpufreq_temp_zones[i];
+
+		if (!tz) {
+			tz = thermal_zone_get_zone_by_name(names[i]);
+			if (IS_ERR(tz))
+				continue;
+			cpufreq_temp_zones[i] = tz;
+		}
+		if (!thermal_zone_get_temp(tz, &temp) && temp > max)
+			max = temp;
+	}
+	if (max)
+		atomic_set(&cpufreq_cpu_temp_mc, max);
+
+	schedule_delayed_work(&cpufreq_temp_work, msecs_to_jiffies(1000));
+}
+
 /**
  * cpufreq_set_policy - Modify cpufreq policy parameters.
  * @policy: Policy object to modify.
@@ -2632,11 +2663,14 @@ static int cpufreq_set_policy(struct cpufreq_policy *policy,
 	 * the final aggregated value here.
 	 */
 	new_data.min = freq_qos_read_value(&policy->constraints, FREQ_QOS_MIN);
+	new_data.max = freq_qos_read_value(&policy->constraints, FREQ_QOS_MAX);
 	/*
-	 * Vendor qti_cpufreq_cdev leaves a stale FREQ_QOS_MAX request that clamps
-	 * this port to ~2.28 GHz even when cool; keep the hardware ceiling.
+	 * qti_cpufreq_cdev leaves a stale FREQ_QOS_MAX that clamps this port to
+	 * ~2.28 GHz even when cool.  Run at the hardware ceiling below 75C and
+	 * fall back to the vendor/thermal limit above it.
 	 */
-	new_data.max = policy->cpuinfo.max_freq;
+	if (atomic_read(&cpufreq_cpu_temp_mc) < 75000)
+		new_data.max = policy->cpuinfo.max_freq;
 
 	pr_debug("setting new policy for CPU %u: %u - %u kHz\n",
 		 new_data.cpu, new_data.min, new_data.max);
@@ -3052,6 +3086,9 @@ static int __init cpufreq_core_init(void)
 
 	if (!strlen(default_governor))
 		strncpy(default_governor, gov->name, CPUFREQ_NAME_LEN);
+
+	INIT_DELAYED_WORK(&cpufreq_temp_work, cpufreq_temp_workfn);
+	schedule_delayed_work(&cpufreq_temp_work, msecs_to_jiffies(1000));
 
 	return 0;
 }
