@@ -2606,13 +2606,15 @@ EXPORT_SYMBOL(cpufreq_get_policy);
 static atomic_t cpufreq_cpu_temp_mc = ATOMIC_INIT(0);
 static struct thermal_zone_device *cpufreq_temp_zones[4];
 static struct delayed_work cpufreq_temp_work;
+static bool cpufreq_temp_limited;
 
 static void cpufreq_temp_workfn(struct work_struct *work)
 {
 	static const char * const names[] = {
 		"cpu-0-1-0", "cpu-1-3-0", "cpu-1-4-0", "cpu-1-4-1",
 	};
-	int i, temp, max = 0;
+	bool limited;
+	int i, cpu, temp, max = 0;
 
 	for (i = 0; i < ARRAY_SIZE(names); i++) {
 		struct thermal_zone_device *tz = cpufreq_temp_zones[i];
@@ -2626,9 +2628,21 @@ static void cpufreq_temp_workfn(struct work_struct *work)
 		if (!thermal_zone_get_temp(tz, &temp) && temp > max)
 			max = temp;
 	}
-	if (max)
-		atomic_set(&cpufreq_cpu_temp_mc, max);
+	if (!max)
+		goto out;
 
+	atomic_set(&cpufreq_cpu_temp_mc, max);
+
+	/* Close at 75C, reopen below 70C to avoid oscillating */
+	limited = max >= 75000 || (cpufreq_temp_limited && max >= 70000);
+	if (limited != cpufreq_temp_limited) {
+		cpufreq_temp_limited = limited;
+		if (cpufreq_driver)
+			for_each_online_cpu(cpu)
+				cpufreq_update_policy(cpu);
+	}
+
+out:
 	schedule_delayed_work(&cpufreq_temp_work, msecs_to_jiffies(1000));
 }
 
