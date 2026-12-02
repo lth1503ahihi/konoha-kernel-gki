@@ -152,7 +152,7 @@ jobs:
           fi
           echo "HZ_ID=$HZ_ID" >> $GITHUB_ENV
 
-          ACTUAL_ROOT="resukisu"
+          ACTUAL_ROOT="sukisu"
           if [ "$INPUT_VARIANT" == "stock" ]; then
             ACTUAL_ROOT="none"
           fi
