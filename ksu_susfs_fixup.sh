@@ -77,6 +77,7 @@ echo "[SUSFS-Fixup] Manager: $MANAGER"
 
 if [ "$MANAGER" = "resukisu" ]; then
     echo "[SUSFS-Fixup] ReSukiSU has native SUSFS — applying typo fix."
+    NATIVE_SUSFS=1
     if [ -f "$KSU_KERNEL/runtime/ksud_integration.c" ]; then
         sed -i 's/ksu_init_rc_hook_key_false/ksu_is_init_rc_hook_enabled/g' "$KSU_KERNEL/runtime/ksud_integration.c"
     fi
@@ -440,12 +441,14 @@ EOF
 
     echo "[SUSFS-Fixup] sucompat.h: Rebuilt clean"
 }
-rebuild_sucompat_h
+# Native SUSFS (ReSukiSU/SukiSU builtin) already ships a matching sucompat.h;
+# rebuilding it here clobbers the SUSFS prototypes and breaks the build.
+[ -z "$NATIVE_SUSFS" ] && rebuild_sucompat_h
 
 # ==========================================================================
 # [SHARED] sucompat.c — ksu_handle_stat version gate + ksu_handle_execveat_init
 # ==========================================================================
-if [ -f "$SUCOMPAT_C" ]; then
+if [ -f "$SUCOMPAT_C" ] && [ -z "$NATIVE_SUSFS" ]; then
     # Ensure susfs_def.h include
     if ! grep -q "linux/susfs_def.h" "$SUCOMPAT_C" 2>/dev/null; then
         sed -i '1,/#include/{/#include/a #include <linux/susfs_def.h>
