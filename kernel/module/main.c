@@ -2989,6 +2989,10 @@ static int pre_nvt_set_extend_custom_cmd(struct kprobe *p, struct pt_regs *regs)
 		if (val < 240) {
 			regs->regs[1] = 240;
 			pr_info("XiaomiTouchTrace: [HW-Lock] Forced CMD %d to 240\n", cmd);
+		} else if (val != 480) {
+			/* onyx panel: lock the high-rate path to 480Hz */
+			regs->regs[1] = 480;
+			pr_info("XiaomiTouchTrace: [HW-Lock] Forced CMD %d to 480\n", cmd);
 		}
 	}
 	if (cmd == 31 || cmd == 15) {
