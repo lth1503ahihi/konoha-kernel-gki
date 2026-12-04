@@ -2606,15 +2606,33 @@ EXPORT_SYMBOL(cpufreq_get_policy);
 static atomic_t cpufreq_cpu_temp_mc = ATOMIC_INIT(0);
 static struct thermal_zone_device *cpufreq_temp_zones[4];
 static struct delayed_work cpufreq_temp_work;
-static bool cpufreq_temp_limited;
+/* Cap percentage (of cpuinfo max) chosen from the smoothed CPU temperature */
+static atomic_t cpufreq_temp_level = ATOMIC_INIT(100);
+static int cpufreq_temp_ema;
+
+static int cpufreq_level_for_temp(int t)
+{
+	if (t < 60000)
+		return 100;
+	if (t < 65000)
+		return 92;
+	if (t < 70000)
+		return 84;
+	if (t < 75000)
+		return 75;
+	if (t < 80000)
+		return 65;
+	if (t < 85000)
+		return 55;
+	return 0; /* hand over to the vendor thermal/QoS limit */
+}
 
 static void cpufreq_temp_workfn(struct work_struct *work)
 {
 	static const char * const names[] = {
 		"cpu-0-1-0", "cpu-1-3-0", "cpu-1-4-0", "cpu-1-4-1",
 	};
-	bool limited;
-	int i, cpu, temp, max = 0;
+	int i, cpu, temp, max = 0, level;
 
 	for (i = 0; i < ARRAY_SIZE(names); i++) {
 		struct thermal_zone_device *tz = cpufreq_temp_zones[i];
@@ -2632,11 +2650,13 @@ static void cpufreq_temp_workfn(struct work_struct *work)
 		goto out;
 
 	atomic_set(&cpufreq_cpu_temp_mc, max);
+	/* Smooth so a single hot sample does not cause a throttle step */
+	cpufreq_temp_ema = cpufreq_temp_ema
+		? (cpufreq_temp_ema * 3 + max) / 4 : max;
 
-	/* Close at 75C, reopen below 70C to avoid oscillating */
-	limited = max >= 75000 || (cpufreq_temp_limited && max >= 70000);
-	if (limited != cpufreq_temp_limited) {
-		cpufreq_temp_limited = limited;
+	level = cpufreq_level_for_temp(cpufreq_temp_ema);
+	if (level != atomic_read(&cpufreq_temp_level)) {
+		atomic_set(&cpufreq_temp_level, level);
 		if (cpufreq_driver)
 			for_each_online_cpu(cpu)
 				cpufreq_update_policy(cpu);
@@ -2679,12 +2699,20 @@ static int cpufreq_set_policy(struct cpufreq_policy *policy,
 	new_data.min = freq_qos_read_value(&policy->constraints, FREQ_QOS_MIN);
 	new_data.max = freq_qos_read_value(&policy->constraints, FREQ_QOS_MAX);
 	/*
-	 * qti_cpufreq_cdev leaves a stale FREQ_QOS_MAX that clamps this port to
-	 * ~2.28 GHz even when cool.  Run at the hardware ceiling below 75C and
-	 * fall back to the vendor/thermal limit above it.
+	 * Dynamic cap: scale the hardware ceiling down as the smoothed CPU
+	 * temperature rises; at 85C+ fall back to the vendor/QoS limit.
 	 */
-	if (atomic_read(&cpufreq_cpu_temp_mc) < 75000)
-		new_data.max = policy->cpuinfo.max_freq;
+	{
+		int level = atomic_read(&cpufreq_temp_level);
+
+		if (level > 0) {
+			unsigned int cap = (unsigned long long)policy->cpuinfo.max_freq
+					   * level / 100;
+
+			new_data.max = cap < policy->cpuinfo.max_freq
+				     ? cap : policy->cpuinfo.max_freq;
+		}
+	}
 
 	pr_debug("setting new policy for CPU %u: %u - %u kHz\n",
 		 new_data.cpu, new_data.min, new_data.max);
