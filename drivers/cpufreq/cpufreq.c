@@ -2612,18 +2612,16 @@ static int cpufreq_temp_ema;
 
 static int cpufreq_level_for_temp(int t)
 {
-	if (t < 60000)
-		return 100;
-	if (t < 65000)
-		return 92;
-	if (t < 70000)
-		return 84;
 	if (t < 75000)
-		return 75;
+		return 100;
 	if (t < 80000)
-		return 65;
+		return 92;
 	if (t < 85000)
-		return 55;
+		return 84;
+	if (t < 90000)
+		return 72;
+	if (t < 95000)
+		return 60;
 	return 0; /* hand over to the vendor thermal/QoS limit */
 }
 
