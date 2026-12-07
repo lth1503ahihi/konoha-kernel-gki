@@ -59,6 +59,8 @@
 
 #include <trace/hooks/sched.h>
 #include <trace/hooks/dtask.h>
+#include <trace/hooks/bore.h>
+#include <trace/hooks/latency.h>
 
 EXPORT_TRACEPOINT_SYMBOL_GPL(sched_stat_runtime);
 
@@ -1203,10 +1205,14 @@ static void update_curr(struct cfs_rq *cfs_rq)
 
 	if (entity_is_task(curr)) {
 		struct task_struct *curtask = task_of(curr);
+		int bore_prio = -1;
 
 		trace_sched_stat_runtime(curtask, delta_exec, curr->vruntime);
 		cgroup_account_cputime(curtask, delta_exec);
 		account_group_exec_runtime(curtask, delta_exec);
+		trace_android_vh_bore_update_curr(curtask, delta_exec, &bore_prio);
+		if (bore_prio >= 0)
+			reweight_task(curtask, bore_prio);
 	}
 
 	account_cfs_rq_runtime(cfs_rq, delta_exec);
@@ -5473,6 +5479,7 @@ void set_next_entity(struct cfs_rq *cfs_rq, struct sched_entity *se)
 	}
 
 	update_stats_curr_start(cfs_rq, se);
+	trace_android_vh_bore_set_next_entity(se);
 	cfs_rq->curr = se;
 
 	/*
@@ -5576,6 +5583,13 @@ entity_tick(struct cfs_rq *cfs_rq, struct sched_entity *curr, int queued)
 		return;
 #endif
 	trace_android_rvh_entity_tick(cfs_rq, curr);
+	{
+		s64 latency_offset = 0;
+
+		trace_android_vh_latency_tick_offset(curr, curr, &latency_offset);
+		if (latency_offset > 0)
+			resched_curr(rq_of(cfs_rq));
+	}
 }
 
 
@@ -6912,6 +6926,7 @@ static void dequeue_task_fair(struct rq *rq, struct task_struct *p, int flags)
 	}
 
 	trace_android_rvh_dequeue_task_fair(rq, p, flags);
+	trace_android_vh_bore_dequeue_task_fair(p, flags);
 	for_each_sched_entity(se) {
 		cfs_rq = cfs_rq_of(se);
 
@@ -8444,6 +8459,14 @@ static void check_preempt_wakeup(struct rq *rq, struct task_struct *p, int wake_
 	if (pick_eevdf(cfs_rq) == pse)
 		goto preempt;
 
+	{
+		s64 latency_offset = 0;
+
+		trace_android_vh_latency_wakeup_offset(se, pse, &latency_offset);
+		if (latency_offset < 0)
+			goto preempt;
+	}
+
 	return;
 
 preempt:
@@ -8672,6 +8695,7 @@ static void yield_task_fair(struct rq *rq)
 		return;
 
 	clear_buddies(cfs_rq, se);
+	trace_android_vh_bore_yield_task_fair(curr);
 
 	update_rq_clock(rq);
 	/*
@@ -12824,6 +12848,7 @@ static void task_fork_fair(struct task_struct *p)
 	if (curr)
 		update_curr(cfs_rq);
 	place_entity(cfs_rq, se, ENQUEUE_INITIAL);
+	trace_android_vh_bore_task_fork(p);
 	rq_unlock(rq, &rf);
 }
 

@@ -36,6 +36,8 @@
 #include <trace/hooks/vmscan.h>
 #include <trace/hooks/lz4_decompress.h>
 #include <trace/hooks/avc.h>
+#include <trace/hooks/bore.h>
+#include <trace/hooks/latency.h>
 #include <trace/hooks/creds.h>
 #include <trace/hooks/module.h>
 #include <trace/hooks/selinux.h>
@@ -745,3 +747,14 @@ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_lock_delay_schedule);
 EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_lock_task_fork);
 EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_lock_task_exit);
 EXPORT_TRACEPOINT_SYMBOL_GPL(android_rvh_read_swap_cache_async_timeout);
+EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_bore_update_curr);
+EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_bore_dequeue_task_fair);
+EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_bore_set_next_entity);
+EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_bore_yield_task_fair);
+EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_bore_task_fork);
+EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_bore_init_entity);
+EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_bore_set_load_weight);
+EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_latency_wakeup_offset);
+EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_latency_tick_offset);
+EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_latency_init_entity);
+EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_latency_set_user_nice);

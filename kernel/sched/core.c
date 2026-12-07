@@ -99,6 +99,8 @@
 #include <trace/hooks/sched.h>
 #include <trace/hooks/cgroup.h>
 #include <trace/hooks/dtask.h>
+#include <trace/hooks/bore.h>
+#include <trace/hooks/latency.h>
 
 EXPORT_TRACEPOINT_SYMBOL_GPL(ipi_send_cpu);
 EXPORT_TRACEPOINT_SYMBOL_GPL(ipi_send_cpumask);
@@ -1342,6 +1344,8 @@ static void set_load_weight(struct task_struct *p, bool update_load)
 {
 	int prio = p->static_prio - MAX_RT_PRIO;
 	struct load_weight *load = &p->se.load;
+
+	trace_android_vh_bore_set_load_weight(p, &prio);
 
 	/*
 	 * SCHED_IDLE tasks get minimal weight:
@@ -4646,6 +4650,8 @@ static void __sched_fork(unsigned long clone_flags, struct task_struct *p)
 #endif
 
 	trace_android_rvh_sched_fork_init(p);
+	trace_android_vh_bore_init_entity(&p->se);
+	trace_android_vh_latency_init_entity(&p->se);
 
 #ifdef CONFIG_SCHEDSTATS
 	/* Even if schedstat is disabled, there should not be garbage */
@@ -7404,6 +7410,7 @@ void set_user_nice(struct task_struct *p, long nice)
 
 	p->static_prio = NICE_TO_PRIO(nice);
 	set_load_weight(p, true);
+	trace_android_vh_latency_set_user_nice(p);
 	old_prio = p->prio;
 	p->prio = effective_prio(p);
 
