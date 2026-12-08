@@ -31,8 +31,20 @@ on:
         type: choice
         options:
           - stock
+          - lkm
           - susfs
         default: susfs
+      root_solution:
+        description: 'Root Solution (auto: lkm->bakasu, susfs->resukisu)'
+        required: false
+        type: choice
+        options:
+          - auto
+          - bakasu
+          - resukisu
+          - ksu-next
+          - ksu
+        default: auto
       kpm:
         description: 'Kernel Patch Module (KPM)'
         required: true
@@ -133,6 +145,7 @@ jobs:
         env:
           INPUT_HZ: ${{ inputs.hz }}
           INPUT_VARIANT: ${{ inputs.variant }}
+          INPUT_ROOT: ${{ inputs.root_solution }}
           INPUT_KPM: ${{ inputs.kpm }}
           INPUT_NOMOUNT: ${{ inputs.nomount }}
           INPUT_HARDENED: ${{ inputs.hardened }}
@@ -152,9 +165,14 @@ jobs:
           fi
           echo "HZ_ID=$HZ_ID" >> $GITHUB_ENV
 
-          ACTUAL_ROOT="resukisu"
           if [ "$INPUT_VARIANT" == "stock" ]; then
             ACTUAL_ROOT="none"
+          elif [ -n "$INPUT_ROOT" ] && [ "$INPUT_ROOT" != "auto" ]; then
+            ACTUAL_ROOT="$INPUT_ROOT"
+          elif [ "$INPUT_VARIANT" == "lkm" ]; then
+            ACTUAL_ROOT="bakasu"
+          else
+            ACTUAL_ROOT="resukisu"
           fi
           echo "ACTUAL_ROOT=$ACTUAL_ROOT" >> $GITHUB_ENV
 
@@ -212,10 +230,10 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ env.CCACHE_DIR }}
-          key: ccache-${{ inputs.variant }}-resukisu-${{ inputs.hardened }}-${{ github.sha }}
+          key: ccache-${{ inputs.variant }}-${{ env.ACTUAL_ROOT }}-${{ inputs.hardened }}-${{ github.sha }}
           restore-keys: |
-            ccache-${{ inputs.variant }}-resukisu-${{ inputs.hardened }}-
-            ccache-${{ inputs.variant }}-resukisu-
+            ccache-${{ inputs.variant }}-${{ env.ACTUAL_ROOT }}-${{ inputs.hardened }}-
+            ccache-${{ inputs.variant }}-${{ env.ACTUAL_ROOT }}-
             ccache-${{ inputs.variant }}-
             ccache-
 
@@ -342,6 +360,7 @@ jobs:
           mkdir -p release_assets
           find artifacts -type f -name "*.zip" -exec mv {} release_assets/ \; || true
           find artifacts -type f -name "*.img" -exec mv {} release_assets/ \; || true
+          find artifacts -type f -name "*.ko" -exec mv {} release_assets/ \; || true
 
       - name: Create Release
         uses: softprops/action-gh-release@v2
@@ -352,7 +371,7 @@ jobs:
             Automated Custom Kernel Build.
             Variant: **${{ inputs.variant }}**
             HZ: **${{ inputs.hz }}**
-            Root: **ReSukiSU** (if variant != stock)
+            Root: **${{ inputs.root_solution }}** (auto: lkm=bakasu, susfs=resukisu, stock=none)
             NoMount VFS: **${{ inputs.nomount }}**
             KPM: **${{ inputs.kpm }}**
             Hardened: **${{ inputs.hardened }}**

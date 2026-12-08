@@ -26,8 +26,8 @@ fi
 # Usage: ./build.sh [key=value ...]
 #   hz=100|250|1000       Timer frequency (default: 250)
 #   hardened=on|off       CPU mitigations (default: off)
-#   variant=stock|root|susfs  Build variant (default: stock)
-#   root=ksu-next|sukisu|resukisu|mambosu  Root solution (default: ksu-next)
+#   variant=stock|lkm|root|susfs  Build variant (default: stock)
+#   root=bakasu|ksu-next|sukisu|resukisu|mambosu  Root solution (default: ksu-next)
 #   kpm=on|off            KPM support (default: off, sukisu/resukisu only)
 #   kpm_superkey=STRING   KPM SuperKey (required if kpm=on)
 #   kpm_patch=on|off      Inject kpimg with kptools (default: on; resukisu defaults off)
@@ -85,6 +85,7 @@ if [ "$#" -gt 0 ]; then
     [ -z "$HZ" ] && HZ=250
     [ -z "$HARDENED" ] && HARDENED="off"
     [ -z "$VARIANT" ] && VARIANT="stock"
+    [ -z "$ROOT" ] && [ "$VARIANT" == "lkm" ] && ROOT="bakasu"
     [ -z "$ROOT" ] && [ "$VARIANT" != "stock" ] && ROOT="ksu-next"
     [ -z "$KPM" ] && KPM="off"
     [ -z "$LTO_TYPE" ] && LTO_TYPE="thin"
@@ -140,11 +141,12 @@ if [ -z "$VARIANT" ]; then
     echo " 1) Non-Root (Stock - default)"
     echo " 2) Root Only"
     echo " 3) Root + SUSFS"
-    read -p "Enter choice [1-3] (default 1): " _c
-    case "${_c:-1}" in 2) VARIANT="root" ;; 3) VARIANT="susfs" ;; *) VARIANT="stock" ;; esac
+    echo " 4) LKM (Clean Image + kernelsu.ko)"
+    read -p "Enter choice [1-4] (default 1): " _c
+    case "${_c:-1}" in 2) VARIANT="root" ;; 3) VARIANT="susfs" ;; 4) VARIANT="lkm" ;; *) VARIANT="stock" ;; esac
 fi
 
-# 4. Root Solution (only for root/susfs)
+# 4. Root Solution (only for root/susfs/lkm)
 if [ "$VARIANT" != "stock" ] && [ -z "$ROOT" ]; then
     echo "=========================================="
     echo "         Select Root Solution             "
@@ -157,8 +159,9 @@ if [ "$VARIANT" != "stock" ] && [ -z "$ROOT" ]; then
     echo " 6) MamboSU"
     echo " 7) APatch (KernelPatch)"
     echo " 8) FolkPatch (KernelPatch)"
-    read -p "Enter choice [1-8] (default 1): " _c
-    case "${_c:-1}" in 2) ROOT="ksu" ;; 3) ROOT="sukisu" ;; 4) ROOT="yukisu" ;; 5) ROOT="resukisu" ;; 6) ROOT="mambosu" ;; 7) ROOT="apatch" ;; 8) ROOT="folkpatch" ;; *) ROOT="ksu-next" ;; esac
+    echo " 9) BakaSU"
+    read -p "Enter choice [1-9] (default 1): " _c
+    case "${_c:-1}" in 2) ROOT="ksu" ;; 3) ROOT="sukisu" ;; 4) ROOT="yukisu" ;; 5) ROOT="resukisu" ;; 6) ROOT="mambosu" ;; 7) ROOT="apatch" ;; 8) ROOT="folkpatch" ;; 9) ROOT="bakasu" ;; *) ROOT="ksu-next" ;; esac
 fi
 
 # 5. KPM (only for sukisu/yukisu/resukisu/apatch/folkpatch)
@@ -261,6 +264,7 @@ case "$ROOT" in
     yukisu)   ROOT_REPO="https://github.com/Anatdx/YukiSU.git"; REPO_NAME="YukiSU"; BRANCH="main" ;;
     resukisu) ROOT_REPO="https://github.com/ReSukiSU/ReSukiSU.git"; REPO_NAME="ReSukiSU"; BRANCH="main" ;;
     mambosu)  ROOT_REPO="https://github.com/RapliVx/KernelSU.git"; REPO_NAME="MamboSU"; BRANCH="master" ;;
+    bakasu)   ROOT_REPO="https://github.com/Baka-SU/BakaSU.git"; REPO_NAME="BakaSU"; BRANCH="main" ;;
     apatch)   REPO_NAME="APatch" ;;
     folkpatch) REPO_NAME="FolkPatch" ;;
     *)        ROOT_REPO="https://github.com/KernelSU-Next/KernelSU-Next.git"; REPO_NAME="KernelSU-Next"; BRANCH="dev"; ROOT="ksu-next" ;;
@@ -596,6 +600,25 @@ make O="$OUT_DIR" CC="${CC_CMD}" LLVM=1 LLVM_IAS=1 KCFLAGS="$KERNEL_KCFLAGS" LDF
 # Root config
 case "$VARIANT" in
     stock) scripts/config --file "$OUT_DIR/.config" -d CONFIG_KSU -d CONFIG_KSU_SUSFS -d CONFIG_KPM ;;
+    lkm)
+        scripts/config --file "$OUT_DIR/.config" \
+            -m CONFIG_KSU \
+            -e CONFIG_KSU_TRACEPOINT_HOOK \
+            -e CONFIG_KSU_MULTI_MANAGER_SUPPORT \
+            -e CONFIG_KALLSYMS \
+            -e CONFIG_KALLSYMS_ALL \
+            -d CONFIG_KSU_MANUAL_HOOK \
+            -d CONFIG_KSU_SUSFS \
+            -d CONFIG_KSU_SUSFS_SUS_PATH \
+            -d CONFIG_KSU_SUSFS_SUS_MOUNT \
+            -d CONFIG_KSU_SUSFS_SUS_KSTAT \
+            -d CONFIG_KSU_SUSFS_SPOOF_UNAME \
+            -d CONFIG_KSU_SUSFS_ENABLE_LOG \
+            -d CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG \
+            -d CONFIG_KSU_SUSFS_OPEN_REDIRECT \
+            -d CONFIG_KSU_SUSFS_SUS_MAP \
+            -d CONFIG_KPM
+        ;;
     root)  scripts/config --file "$OUT_DIR/.config" -e CONFIG_KSU -e CONFIG_KSU_TRACEPOINT_HOOK -d CONFIG_KSU_MANUAL_HOOK -d CONFIG_KSU_SUSFS ;;
     susfs) 
         scripts/config --file "$OUT_DIR/.config" -e CONFIG_KSU_SUSFS -e CONFIG_KSU_SUSFS_SUS_MAP
@@ -704,6 +727,12 @@ fi
 # Single olddefconfig to finalize all changes
 make O="$OUT_DIR" CC="${CC_CMD}" LLVM=1 LLVM_IAS=1 olddefconfig || exit 1
 
+if [ "$VARIANT" == "lkm" ]; then
+    echo "[+] Verifying LKM config & installing UAPI headers..."
+    grep -E '^(CONFIG_KSU|CONFIG_KSU_TRACEPOINT_HOOK|CONFIG_KSU_MULTI_MANAGER_SUPPORT|CONFIG_KSU_SUSFS|CONFIG_KALLSYMS|CONFIG_MODULES|CONFIG_MODVERSIONS)=' "$OUT_DIR/.config" || true
+    make O="$OUT_DIR" ARCH=arm64 LLVM=1 LLVM_IAS=1 headers_install INSTALL_HDR_PATH="$OUT_DIR/usr" || true
+fi
+
 # ==========================================
 # Build
 # ==========================================
@@ -794,6 +823,8 @@ fi
 ZIP_SUFFIX=""
 if [ "$VARIANT" == "stock" ]; then
     ZIP_SUFFIX="-stock"
+elif [ "$VARIANT" == "lkm" ]; then
+    ZIP_SUFFIX="-lkm-$REPO_NAME"
 elif [ "$VARIANT" == "root" ]; then
     ZIP_SUFFIX="-root-$REPO_NAME"
 elif [ "$VARIANT" == "susfs" ]; then
@@ -819,6 +850,21 @@ rm -rf "$TEMP_DIR"
 # Copy to release dir for CI
 mkdir -p "$KERNEL_DIR/Kono-Ha-Release"
 cp "$KERNEL_DIR/$ZIP_NAME" "$KERNEL_DIR/Kono-Ha-Release/"
+
+if [ "$VARIANT" == "lkm" ]; then
+    KSU_KO="$OUT_DIR/drivers/kernelsu/kernelsu.ko"
+    if [ ! -f "$KSU_KO" ]; then
+        echo "[-] Expected LKM module not found at $KSU_KO!"
+        exit 1
+    fi
+    LKM_OUT="$KERNEL_DIR/Kono-Ha-Release/${ROOT}-lkm-kernelsu.ko"
+    cp -v "$KSU_KO" "$LKM_OUT"
+    echo "[+] Stripping debug symbols from $LKM_OUT..."
+    llvm-strip -d "$LKM_OUT"
+    ls -lh "$LKM_OUT"
+    file "$LKM_OUT" || true
+    strings "$LKM_OUT" | grep -E '^(vermagic|description|author|license|name)=' | head -n 10 || true
+fi
 
 # GitHub Actions outputs
 if [ "$GITHUB_ACTIONS" == "true" ]; then
