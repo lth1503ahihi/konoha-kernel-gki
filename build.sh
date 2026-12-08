@@ -751,7 +751,9 @@ if [ "$VARIANT" == "lkm" ]; then
     MODPOST_C="$KERNEL_DIR/scripts/mod/modpost.c"
     sed -i -E 's/^([[:space:]]*)check_exports\(mod\);/\1\/\/ check_exports(mod);/' "$MODPOST_C"
     sed -i 's/^static void check_exports(/static void __attribute__((unused)) check_exports(/' "$MODPOST_C"
-    make O="$OUT_DIR" CC="${CC_CMD}" LLVM=1 LLVM_IAS=1 scripts || { echo "[-] Failed to rebuild modpost!"; exit 1; }
+    grep -q '// check_exports(mod);' "$MODPOST_C" || { echo "[-] Failed to patch modpost.c!"; exit 1; }
+    rm -f "$OUT_DIR/scripts/mod/modpost" "$OUT_DIR/scripts/mod/modpost.o"
+    make O="$OUT_DIR" ARCH=arm64 CC="${CC_CMD}" LLVM=1 LLVM_IAS=1 prepare0 || { echo "[-] Failed to rebuild modpost!"; exit 1; }
 
     LKM_MAKE_ARGS=(
         "-j${CPUS}" "O=${OUT_DIR}" "CC=${CC_CMD}" "LD=ld.lld" "AR=llvm-ar" "NM=llvm-nm"
