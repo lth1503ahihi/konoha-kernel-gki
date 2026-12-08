@@ -5,8 +5,8 @@ set -e
 # Cleanup Trap
 # ==========================================
 cleanup() {
-    # Revert dynamic Baseband-guard modifications to keep git tree clean
-    git checkout security/Kconfig security/Makefile security/selinux/ include/linux/sched.h 2>/dev/null || true
+    # Revert dynamic Baseband-guard and modpost modifications to keep git tree clean
+    git checkout security/Kconfig security/Makefile security/selinux/ include/linux/sched.h scripts/mod/modpost.c 2>/dev/null || true
     rm -f security/baseband-guard
 }
 trap cleanup EXIT
@@ -375,8 +375,15 @@ else
         [ -f "$KPM_COMPACT" ] && echo "[+] Patched SukiSU KPM compact include paths"
     fi
 
-    echo "[+] Symlinking $REPO_NAME to drivers/kernelsu..."
-    ln -sf "$MODULES_DIR/$REPO_NAME/kernel" "$KERNEL_DIR/drivers/kernelsu"
+    if [ "$VARIANT" == "lkm" ]; then
+        echo "[+] Prepared $REPO_NAME for external LKM build — creating dummy KernelSU dir for main kernel build"
+        mkdir -p "$KERNEL_DIR/drivers/kernelsu"
+        touch "$KERNEL_DIR/drivers/kernelsu/Kconfig"
+        touch "$KERNEL_DIR/drivers/kernelsu/Makefile"
+    else
+        echo "[+] Symlinking $REPO_NAME to drivers/kernelsu..."
+        ln -sf "$MODULES_DIR/$REPO_NAME/kernel" "$KERNEL_DIR/drivers/kernelsu"
+    fi
 fi
 
 # Run SUSFS fixup if needed (after root module is symlinked/created)
@@ -602,22 +609,13 @@ case "$VARIANT" in
     stock) scripts/config --file "$OUT_DIR/.config" -d CONFIG_KSU -d CONFIG_KSU_SUSFS -d CONFIG_KPM ;;
     lkm)
         scripts/config --file "$OUT_DIR/.config" \
-            -m CONFIG_KSU \
-            -e CONFIG_KSU_TRACEPOINT_HOOK \
-            -e CONFIG_KSU_MULTI_MANAGER_SUPPORT \
+            -d CONFIG_KSU \
+            -d CONFIG_KSU_SUSFS \
+            -d CONFIG_KPM \
             -e CONFIG_KALLSYMS \
             -e CONFIG_KALLSYMS_ALL \
-            -d CONFIG_KSU_MANUAL_HOOK \
-            -d CONFIG_KSU_SUSFS \
-            -d CONFIG_KSU_SUSFS_SUS_PATH \
-            -d CONFIG_KSU_SUSFS_SUS_MOUNT \
-            -d CONFIG_KSU_SUSFS_SUS_KSTAT \
-            -d CONFIG_KSU_SUSFS_SPOOF_UNAME \
-            -d CONFIG_KSU_SUSFS_ENABLE_LOG \
-            -d CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG \
-            -d CONFIG_KSU_SUSFS_OPEN_REDIRECT \
-            -d CONFIG_KSU_SUSFS_SUS_MAP \
-            -d CONFIG_KPM
+            -e CONFIG_MODULES \
+            -e CONFIG_MODVERSIONS
         ;;
     root)  scripts/config --file "$OUT_DIR/.config" -e CONFIG_KSU -e CONFIG_KSU_TRACEPOINT_HOOK -d CONFIG_KSU_MANUAL_HOOK -d CONFIG_KSU_SUSFS ;;
     susfs) 
@@ -727,12 +725,6 @@ fi
 # Single olddefconfig to finalize all changes
 make O="$OUT_DIR" CC="${CC_CMD}" LLVM=1 LLVM_IAS=1 olddefconfig || exit 1
 
-if [ "$VARIANT" == "lkm" ]; then
-    echo "[+] Verifying LKM config & installing UAPI headers..."
-    grep -E '^(CONFIG_KSU|CONFIG_KSU_TRACEPOINT_HOOK|CONFIG_KSU_MULTI_MANAGER_SUPPORT|CONFIG_KSU_SUSFS|CONFIG_KALLSYMS|CONFIG_MODULES|CONFIG_MODVERSIONS)=' "$OUT_DIR/.config" || true
-    make O="$OUT_DIR" ARCH=arm64 LLVM=1 LLVM_IAS=1 headers_install INSTALL_HDR_PATH="$OUT_DIR/usr" || true
-fi
-
 # ==========================================
 # Build
 # ==========================================
@@ -746,6 +738,44 @@ MAKE_ARGS=(
 
 echo "[+] Building with ${CPUS} threads..."
 make "${MAKE_ARGS[@]}" || { echo "[-] Build failed!"; exit 1; }
+
+if [ "$VARIANT" == "lkm" ]; then
+    echo "=========================================="
+    echo "[+] Building $REPO_NAME LKM (external module)..."
+    echo "=========================================="
+    KSU_MDIR="$MODULES_DIR/$REPO_NAME/kernel"
+    make O="$OUT_DIR" ARCH=arm64 LLVM=1 LLVM_IAS=1 headers_install INSTALL_HDR_PATH="$OUT_DIR/usr" || true
+
+    # Match BakaSU ddk-lkm.yml: skip check_exports so unexported symbols (resolved by ksuinit via kallsyms)
+    # do not fail modpost and __versions section has size 0.
+    MODPOST_C="$KERNEL_DIR/scripts/mod/modpost.c"
+    sed -i -E 's/^([[:space:]]*)check_exports\(mod\);/\1\/\/ check_exports(mod);/' "$MODPOST_C"
+    sed -i 's/^static void check_exports(/static void __attribute__((unused)) check_exports(/' "$MODPOST_C"
+    make O="$OUT_DIR" CC="${CC_CMD}" LLVM=1 LLVM_IAS=1 scripts || { echo "[-] Failed to rebuild modpost!"; exit 1; }
+
+    LKM_MAKE_ARGS=(
+        "-j${CPUS}" "O=${OUT_DIR}" "CC=${CC_CMD}" "LD=ld.lld" "AR=llvm-ar" "NM=llvm-nm"
+        "OBJCOPY=llvm-objcopy" "OBJDUMP=llvm-objdump" "STRIP=llvm-strip"
+        "LLVM=1" "LLVM_IAS=1"
+        "KCFLAGS=${KERNEL_KCFLAGS} -I${OUT_DIR}/security/selinux"
+        "LDFLAGS=${KERNEL_LDFLAGS}"
+        "M=${KSU_MDIR}" "src=${KSU_MDIR}"
+        "CONFIG_KSU=m" "CONFIG_KSU_TRACEPOINT_HOOK=y" "CONFIG_KSU_MULTI_MANAGER_SUPPORT=y"
+    )
+    make "${LKM_MAKE_ARGS[@]}" modules || { echo "[-] LKM module build failed!"; exit 1; }
+    git checkout scripts/mod/modpost.c 2>/dev/null || true
+
+    if [ ! -f "$KSU_MDIR/kernelsu.ko" ]; then
+        echo "[-] LKM build did not produce $KSU_MDIR/kernelsu.ko!"
+        exit 1
+    fi
+    if [ -f "$KSU_MDIR/tools/check_symbol.c" ]; then
+        echo "[+] Verifying kernelsu.ko symbols & empty __versions against vmlinux..."
+        gcc "$KSU_MDIR/tools/check_symbol.c" -o /tmp/ksu_check_symbol && \
+            /tmp/ksu_check_symbol "$KSU_MDIR/kernelsu.ko" "$OUT_DIR/vmlinux"
+        rm -f /tmp/ksu_check_symbol
+    fi
+fi
 
 # ==========================================
 # KPM Post-Build Patching
@@ -852,7 +882,7 @@ mkdir -p "$KERNEL_DIR/Kono-Ha-Release"
 cp "$KERNEL_DIR/$ZIP_NAME" "$KERNEL_DIR/Kono-Ha-Release/"
 
 if [ "$VARIANT" == "lkm" ]; then
-    KSU_KO="$OUT_DIR/drivers/kernelsu/kernelsu.ko"
+    KSU_KO="$MODULES_DIR/$REPO_NAME/kernel/kernelsu.ko"
     if [ ! -f "$KSU_KO" ]; then
         echo "[-] Expected LKM module not found at $KSU_KO!"
         exit 1
